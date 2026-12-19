@@ -113,15 +113,30 @@ export function TopBar({
       <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-1.5">
         {/* Left: MultiKT Logo / Wordmark */}
         <div className="flex shrink-0 items-center gap-2 select-none">
-          <div
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/90 shadow-inner"
+          <svg
+            viewBox="0 0 32 32"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-7 w-7 shrink-0 rounded-lg shadow-[0_0_12px_rgba(0,0,0,0.6)]"
             aria-hidden="true"
           >
-            <span className="flex items-center gap-0.5">
-              <span className="h-3.5 w-1.5 rounded-sm bg-[#53FC18] shadow-[0_0_8px_rgba(83,252,24,0.55)]" />
-              <span className="h-3.5 w-1.5 rounded-sm bg-[#9146FF] shadow-[0_0_8px_rgba(145,70,255,0.6)]" />
-            </span>
-          </div>
+            <rect
+              x="0.75"
+              y="0.75"
+              width="30.5"
+              height="30.5"
+              rx="7.25"
+              fill="#09090b"
+              stroke="#27272a"
+              strokeWidth="1.5"
+            />
+            {/* Left Kick green split-screen pane */}
+            <rect x="4.5" y="6.5" width="10.25" height="19" rx="2.5" fill="#53FC18" />
+            <path d="M8.25 13L12.25 16L8.25 19V13Z" fill="#09090b" />
+            {/* Right Twitch purple split-screen pane */}
+            <rect x="17.25" y="6.5" width="10.25" height="19" rx="2.5" fill="#9146FF" />
+            <path d="M20.75 13L24.75 16L20.75 19V13Z" fill="#ffffff" />
+          </svg>
           <span className="text-base font-bold tracking-tight text-zinc-100">
             Multi
             <span className="text-[#53FC18]">K</span>

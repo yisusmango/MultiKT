@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141419" />
+      <stop offset="100%" stop-color="#09090b" />
+    </linearGradient>
+    <linearGradient id="kick-grad" x1="12" y1="14" x2="30" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6eff3b" />
+      <stop offset="100%" stop-color="#53FC18" />
+    </linearGradient>
+    <linearGradient id="twitch-grad" x1="34" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a970ff" />
+      <stop offset="100%" stop-color="#9146FF" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg-grad)" stroke="#27272a" stroke-width="2" />
+  <!-- Left split-screen pane: Kick green -->
+  <rect x="11" y="15" width="19" height="34" rx="5" fill="url(#kick-grad)" />
+  <polygon points="18,26 18,38 26,32" fill="#09090b" />
+  <!-- Right split-screen pane: Twitch purple -->
+  <rect x="34" y="15" width="19" height="34" rx="5" fill="url(#twitch-grad)" />
+  <polygon points="41,26 41,38 49,32" fill="#ffffff" />
+</svg>

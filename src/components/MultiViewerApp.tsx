@@ -474,11 +474,7 @@ export function MultiViewerApp() {
                       setHeroInput(e.target.value);
                       if (heroError) setHeroError(null);
                     }}
-                    placeholder={
-                      heroPlatform === 'kick'
-                        ? 'Canal o URL (ej. westcol, kick.com/xqc, twitch:ibai)'
-                        : 'Canal o URL (ej. ibai, twitch.tv/kaicenat, kick:xqc)'
-                    }
+                    placeholder="Canal o URL (ej. westcol, twitch:ibai)"
                     aria-label="Añadir canal o URL de Kick o Twitch"
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                   />

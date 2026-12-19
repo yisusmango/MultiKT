@@ -91,10 +91,21 @@ export function getPlayerEmbedUrl(stream: StreamChannel, parentHost: string): st
 export function getChatEmbedUrl(stream: StreamChannel, parentHost: string): string {
   const encodedChannel = encodeURIComponent(stream.channel);
   if (stream.platform === 'kick') {
-    return `https://kick.com/${encodedChannel}/chatroom`;
+    return `https://kick.com/popout/${encodedChannel}/chat`;
   }
   const encodedParent = encodeURIComponent(parentHost);
   return `https://www.twitch.tv/embed/${encodedChannel}/chat?parent=${encodedParent}&darkpopout`;
+}
+
+/**
+ * Builds the popout chat URL for opening a channel's live chat in a standalone window.
+ */
+export function getChatPopoutUrl(stream: StreamChannel): string {
+  const encodedChannel = encodeURIComponent(stream.channel);
+  if (stream.platform === 'kick') {
+    return `https://kick.com/popout/${encodedChannel}/chat`;
+  }
+  return `https://www.twitch.tv/popout/${encodedChannel}/chat?darkpopout`;
 }
 
 /**

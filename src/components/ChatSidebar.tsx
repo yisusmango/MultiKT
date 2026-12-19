@@ -1,9 +1,9 @@
 'use client';
 
 import React from 'react';
-import { MessageSquare, X } from 'lucide-react';
+import { ExternalLink, MessageSquare, X } from 'lucide-react';
 import type { StreamChannel } from '@/types/stream';
-import { getChatEmbedUrl } from '@/lib/stream-utils';
+import { getChatEmbedUrl, getChatPopoutUrl } from '@/lib/stream-utils';
 
 export interface ChatSidebarProps {
   streams: StreamChannel[];
@@ -22,8 +22,9 @@ export function ChatSidebar({
   onSelectChat,
   onClose,
 }: ChatSidebarProps) {
-  const effectiveActiveId =
-    streams.find((s) => s.id === activeChatId)?.id ?? streams[0]?.id ?? null;
+  const activeStream =
+    streams.find((s) => s.id === activeChatId) ?? streams[0] ?? null;
+  const effectiveActiveId = activeStream?.id ?? null;
 
   return (
     <>
@@ -59,15 +60,30 @@ export function ChatSidebar({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Cerrar chat"
-            aria-label="Cerrar chat"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {activeStream && (
+              <a
+                href={getChatPopoutUrl(activeStream)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Abrir chat de ${activeStream.channel} en ventana`}
+                aria-label="Abrir chat en ventana"
+                className="flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Ventana</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              title="Cerrar chat"
+              aria-label="Cerrar chat"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Horizontal Scrollable Stream Chat Tabs */}
