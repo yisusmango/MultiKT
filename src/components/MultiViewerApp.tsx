@@ -7,9 +7,7 @@ import {
   Layers,
   Link2,
   MessageSquare,
-  Play,
   Plus,
-  Sparkles,
   Trash2,
   Tv,
   X,
@@ -41,39 +39,6 @@ function parseLayoutParam(value: string | null): LayoutMode {
   }
   return 'auto';
 }
-
-interface QuickCombo {
-  title: string;
-  subtitle: string;
-  channels: StreamChannel[];
-}
-
-const QUICK_COMBOS: QuickCombo[] = [
-  {
-    title: 'Combo Hispano',
-    subtitle: 'Kick + Twitch en vivo',
-    channels: [
-      { id: 'kick:westcol', platform: 'kick', channel: 'westcol' },
-      { id: 'twitch:ibai', platform: 'twitch', channel: 'ibai' },
-    ],
-  },
-  {
-    title: 'Mix Internacional',
-    subtitle: 'Lo más visto en ambas plataformas',
-    channels: [
-      { id: 'kick:xqc', platform: 'kick', channel: 'xqc' },
-      { id: 'twitch:kaicenat', platform: 'twitch', channel: 'kaicenat' },
-    ],
-  },
-  {
-    title: 'Doble Diversión',
-    subtitle: 'Entretenimiento y reacciones',
-    channels: [
-      { id: 'twitch:elmariana', platform: 'twitch', channel: 'elmariana' },
-      { id: 'kick:davooxeneize', platform: 'kick', channel: 'davooxeneize' },
-    ],
-  },
-];
 
 function isValidStoredChannel(item: unknown): item is StreamChannel {
   if (!item || typeof item !== 'object') return false;
@@ -555,49 +520,6 @@ export function MultiViewerApp() {
                 </div>
               </section>
             )}
-
-            {/* Quick-start combos */}
-            <section className="mt-10 w-full max-w-4xl">
-              <div className="mb-3.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                <Sparkles className="h-3.5 w-3.5 text-[#53FC18]" />
-                <span>Inicio rápido — Combos populares</span>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {QUICK_COMBOS.map((combo) => (
-                  <button
-                    key={combo.title}
-                    type="button"
-                    onClick={() => handleAddMultipleStreams(combo.channels)}
-                    className="group flex flex-col items-start rounded-xl border border-zinc-800/90 bg-[#0f0f13]/80 p-4 text-left transition-all hover:border-zinc-700 hover:bg-zinc-900/90"
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <span className="text-sm font-semibold text-zinc-100 group-hover:text-white">
-                        {combo.title}
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-800/80 text-zinc-300 transition-colors group-hover:bg-zinc-100 group-hover:text-zinc-950">
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-500">{combo.subtitle}</p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {combo.channels.map((ch) => (
-                        <span
-                          key={ch.id}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-300"
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              ch.platform === 'kick' ? 'bg-[#53FC18]' : 'bg-[#9146FF]'
-                            }`}
-                          />
-                          {ch.channel}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
 
             {/* Feature highlights */}
             <section className="mt-10 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
