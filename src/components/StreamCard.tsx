@@ -8,6 +8,7 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  Star,
   Tv,
   X,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ export interface StreamCardProps {
   index: number;
   total: number;
   isFocused: boolean;
+  isFavorite?: boolean;
   parentHost: string;
   className?: string;
   style?: CSSProperties;
@@ -26,6 +28,7 @@ export interface StreamCardProps {
   onFocus: (id: string) => void;
   onMove: (fromIndex: number, toIndex: number) => void;
   onOpenChat: (id: string) => void;
+  onToggleFavorite?: (stream: StreamChannel) => void;
 }
 
 export function StreamCard({
@@ -33,6 +36,7 @@ export function StreamCard({
   index,
   total,
   isFocused,
+  isFavorite = false,
   parentHost,
   className = '',
   style,
@@ -40,6 +44,7 @@ export function StreamCard({
   onFocus,
   onMove,
   onOpenChat,
+  onToggleFavorite,
 }: StreamCardProps) {
   const isKick = stream.platform === 'kick';
   const platformLabel = isKick ? 'Kick' : 'Twitch';
@@ -88,6 +93,29 @@ export function StreamCard({
 
         {/* Stream actions */}
         <div className="flex shrink-0 items-center gap-1">
+          {onToggleFavorite && (
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(stream)}
+              title={isFavorite ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+              aria-label={
+                isFavorite
+                  ? `Quitar ${stream.channel} de favoritos`
+                  : `Guardar ${stream.channel} en favoritos`
+              }
+              aria-pressed={isFavorite}
+              className={`flex h-6 w-6 items-center justify-center rounded border transition-colors ${
+                isFavorite
+                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-400 hover:bg-amber-400/25'
+                  : 'border-zinc-800 bg-zinc-900/90 text-zinc-400 hover:border-zinc-700 hover:bg-zinc-800 hover:text-amber-300'
+              }`}
+            >
+              <Star
+                className={`h-3 w-3 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
+              />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onFocus(stream.id)}

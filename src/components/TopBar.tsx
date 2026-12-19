@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Plus,
   Share2,
   Check,
   Trash2,
@@ -12,10 +11,17 @@ import {
   Grid2x2,
   LayoutPanelLeft,
   Maximize2,
-  AlertCircle,
+  User,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
-import type { LayoutMode, Platform, StreamChannel } from '@/types/stream';
-import { parseStreamInput } from '@/lib/stream-utils';
+import type {
+  LayoutMode,
+  Platform,
+  StreamChannel,
+  PlatformSessionState,
+} from '@/types/stream';
+import { ChannelSearchInput } from './ChannelSearchInput';
 
 export interface TopBarProps {
   streams: StreamChannel[];
@@ -26,6 +32,11 @@ export interface TopBarProps {
   onToggleChat: () => void;
   onClearAll: () => void;
   onCopyShareUrl: () => Promise<boolean>;
+  kickSession?: PlatformSessionState;
+  twitchSession?: PlatformSessionState;
+  onLogoutKick?: () => void;
+  onLogoutTwitch?: () => void;
+  knownChannels?: StreamChannel[];
 }
 
 const LAYOUT_OPTIONS: {
@@ -49,51 +60,45 @@ export function TopBar({
   onToggleChat,
   onClearAll,
   onCopyShareUrl,
+  kickSession,
+  twitchSession,
+  onLogoutKick,
+  onLogoutTwitch,
+  knownChannels,
 }: TopBarProps) {
   const [platform, setPlatform] = useState<Platform>('kick');
-  const [input, setInput] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
 
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const accountsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
     };
   }, []);
 
-  const showError = (msg: string) => {
-    setError(msg);
-    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
-    errorTimerRef.current = setTimeout(() => setError(null), 3500);
-  };
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed) {
-      showError('Ingresa un canal o URL');
-      return;
-    }
-
-    const parsed = parseStreamInput(trimmed, platform);
-    if (!parsed) {
-      showError('Canal o URL no válido');
-      return;
-    }
-
-    if (streams.some((s) => s.id === parsed.id)) {
-      showError(`${parsed.channel} ya está activo`);
-      return;
-    }
-
-    onAddStream(parsed);
-    setInput('');
-    setError(null);
-  };
+  useEffect(() => {
+    if (!accountsOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        accountsRef.current &&
+        !accountsRef.current.contains(e.target as Node)
+      ) {
+        setAccountsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountsOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [accountsOpen]);
 
   const handleShare = async () => {
     try {
@@ -107,6 +112,14 @@ export function TopBar({
       // Clipboard failure is handled gracefully without crashing
     }
   };
+
+  const handleConnect = (target: Platform) => {
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    window.location.href = `/api/auth/${target}/login?returnTo=${encodeURIComponent(returnTo)}`;
+  };
+
+  const isKickConnected = Boolean(kickSession?.authenticated);
+  const isTwitchConnected = Boolean(twitchSession?.authenticated);
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
@@ -144,93 +157,18 @@ export function TopBar({
           </span>
         </div>
 
-        {/* Center: Quick-Add Stream Form */}
-        <div className="relative order-3 w-full min-w-0 md:order-2 md:w-auto md:flex-1 md:max-w-lg">
-          <form
-            onSubmit={handleSubmit}
-            className={`flex h-9 w-full items-center gap-1 rounded-lg border bg-zinc-900/90 p-1 transition-colors ${
-              error
-                ? 'border-red-500/70 focus-within:border-red-400'
-                : 'border-zinc-800 focus-within:border-zinc-600'
-            }`}
-            noValidate
-          >
-            {/* Platform Pill Toggle */}
-            <div
-              className="flex shrink-0 items-center rounded-md bg-zinc-950/90 p-0.5"
-              role="group"
-              aria-label="Plataforma por defecto"
-            >
-              <button
-                type="button"
-                onClick={() => setPlatform('kick')}
-                className={`rounded px-2 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  platform === 'kick'
-                    ? 'bg-[#53FC18]/20 text-[#53FC18] shadow-[inset_0_0_0_1px_rgba(83,252,24,0.45)]'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-                aria-pressed={platform === 'kick'}
-                title="Seleccionar Kick"
-              >
-                Kick
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlatform('twitch')}
-                className={`rounded px-2 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  platform === 'twitch'
-                    ? 'bg-[#9146FF]/25 text-[#c49bff] shadow-[inset_0_0_0_1px_rgba(145,70,255,0.5)]'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-                aria-pressed={platform === 'twitch'}
-                title="Seleccionar Twitch"
-              >
-                Twitch
-              </button>
-            </div>
-
-            {/* Channel / URL Input */}
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="Añadir canal o URL..."
-              aria-label="Añadir canal o URL de Kick o Twitch"
-              aria-invalid={Boolean(error)}
-              className="min-w-0 flex-1 bg-transparent px-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-sm"
-            />
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              className={`flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                platform === 'kick'
-                  ? 'bg-[#53FC18] text-zinc-950 hover:bg-[#66ff33]'
-                  : 'bg-[#9146FF] text-white hover:bg-[#a366ff]'
-              }`}
-              title="Añadir stream"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Añadir</span>
-            </button>
-          </form>
-
-          {/* Subtle Inline Validation Feedback */}
-          {error && (
-            <div
-              role="alert"
-              className="absolute left-0 top-full mt-1.5 z-40 flex items-center gap-1.5 rounded-md border border-red-500/40 bg-zinc-950/95 px-2.5 py-1 text-xs text-red-400 shadow-lg backdrop-blur-md"
-            >
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        {/* Center: Live Autocomplete Channel Search */}
+        <div className="order-3 w-full min-w-0 md:order-2 md:w-auto md:flex-1 md:max-w-lg">
+          <ChannelSearchInput
+            defaultPlatform={platform}
+            onPlatformChange={setPlatform}
+            onAddStream={onAddStream}
+            knownChannels={knownChannels}
+            variant="topbar"
+          />
         </div>
 
-        {/* Right: Layout Controls, Share, Clear, Chat Toggle */}
+        {/* Right: Layout Controls, Accounts, Share, Clear, Chat Toggle */}
         <div className="order-2 flex shrink-0 items-center gap-1.5 md:order-3">
           {/* Layout Mode Switcher */}
           <div
@@ -258,6 +196,147 @@ export function TopBar({
                 </button>
               );
             })}
+          </div>
+
+          {/* Accounts Popover Trigger */}
+          <div ref={accountsRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountsOpen((prev) => !prev)}
+              title="Cuentas conectadas"
+              aria-label="Cuentas conectadas"
+              aria-expanded={accountsOpen}
+              className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                accountsOpen
+                  ? 'border-zinc-600 bg-zinc-800 text-white'
+                  : 'border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-800 hover:text-white'
+              }`}
+            >
+              <User className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Cuentas</span>
+              {(isKickConnected || isTwitchConnected) && (
+                <span className="flex items-center gap-1" aria-hidden="true">
+                  {isKickConnected && (
+                    <span className="h-2 w-2 rounded-full bg-[#53FC18] shadow-[0_0_6px_rgba(83,252,24,0.8)]" />
+                  )}
+                  {isTwitchConnected && (
+                    <span className="h-2 w-2 rounded-full bg-[#9146FF] shadow-[0_0_6px_rgba(145,70,255,0.85)]" />
+                  )}
+                </span>
+              )}
+            </button>
+
+            {accountsOpen && (
+              <div
+                role="dialog"
+                aria-label="Cuentas de Kick y Twitch"
+                className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-zinc-800 bg-zinc-950/95 p-3 shadow-2xl backdrop-blur-md"
+              >
+                <p className="mb-2.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Cuentas conectadas
+                </p>
+
+                <div className="space-y-2">
+                  {/* Kick Account Row */}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/70 px-2.5 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-[#53FC18]"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-semibold text-zinc-100">
+                          Kick
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                        {isKickConnected
+                          ? kickSession?.user?.name || 'Conectado'
+                          : kickSession?.configured
+                            ? 'No conectado'
+                            : 'OAuth no configurado'}
+                      </p>
+                    </div>
+
+                    {isKickConnected ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLogoutKick?.();
+                          setAccountsOpen(false);
+                        }}
+                        className="flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400 cursor-pointer"
+                      >
+                        <LogOut className="h-3 w-3" />
+                        <span>Desconectar</span>
+                      </button>
+                    ) : kickSession?.configured ? (
+                      <button
+                        type="button"
+                        onClick={() => handleConnect('kick')}
+                        className="flex shrink-0 items-center gap-1 rounded-md bg-[#53FC18] px-2.5 py-1 text-[11px] font-bold text-zinc-950 transition-colors hover:bg-[#66ff33] cursor-pointer"
+                      >
+                        <LogIn className="h-3 w-3" />
+                        <span>Conectar</span>
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded bg-zinc-800/90 px-1.5 py-0.5 text-[10px] text-zinc-500">
+                        .env.local
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Twitch Account Row */}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/70 px-2.5 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-[#9146FF]"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-semibold text-zinc-100">
+                          Twitch
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                        {isTwitchConnected
+                          ? twitchSession?.user?.name || 'Conectado'
+                          : twitchSession?.configured
+                            ? 'No conectado'
+                            : 'OAuth no configurado'}
+                      </p>
+                    </div>
+
+                    {isTwitchConnected ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLogoutTwitch?.();
+                          setAccountsOpen(false);
+                        }}
+                        className="flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400 cursor-pointer"
+                      >
+                        <LogOut className="h-3 w-3" />
+                        <span>Desconectar</span>
+                      </button>
+                    ) : twitchSession?.configured ? (
+                      <button
+                        type="button"
+                        onClick={() => handleConnect('twitch')}
+                        className="flex shrink-0 items-center gap-1 rounded-md bg-[#9146FF] px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#a366ff] cursor-pointer"
+                      >
+                        <LogIn className="h-3 w-3" />
+                        <span>Conectar</span>
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded bg-zinc-800/90 px-1.5 py-0.5 text-[10px] text-zinc-500">
+                        .env.local
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Share URL Button */}

@@ -71,6 +71,25 @@ KICK_CLIENT_SECRET=your_kick_client_secret
 
 5. Restart `npm run dev`. OAuth tokens are stored securely in `httpOnly`, `SameSite=Lax` cookies and refreshed automatically on the server.
 
+## Twitch OAuth 2.0 Setup (Followed Live Streams & Autocomplete)
+
+MultiKT integrates with the official **Twitch OAuth 2.0** flow and Twitch Helix API to display your live followed channels, check live status, and power live channel autocomplete search.
+
+1. Register an application in the [Twitch Developer Console](https://dev.twitch.tv/console/apps).
+2. Add your OAuth Redirect URL:
+   - Local development: `http://localhost:3000/api/auth/twitch/callback`
+   - Production: `https://<your-domain>/api/auth/twitch/callback`
+3. Add your credentials to `.env.local`:
+
+```env
+TWITCH_CLIENT_ID=your_twitch_client_id
+TWITCH_CLIENT_SECRET=your_twitch_client_secret
+# Optional override (defaults to <origin>/api/auth/twitch/callback)
+# TWITCH_REDIRECT_URI=http://localhost:3000/api/auth/twitch/callback
+```
+
+4. Restart `npm run dev`. User OAuth tokens (`user:read:follows`) are stored in `httpOnly`, `SameSite=Lax` cookies with automatic refresh, and public live status / search endpoints automatically fall back to a cached Twitch App Access Token.
+
 ## License
 
 See [LICENSE](./LICENSE) for details.

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { NextRequest, NextResponse } from 'next/server';
+import type { LiveStreamInfo } from '@/types/stream';
 
 export const KICK_AUTHORIZE_URL = 'https://id.kick.com/oauth/authorize';
 export const KICK_TOKEN_URL = 'https://id.kick.com/oauth/token';
@@ -363,5 +364,328 @@ export async function resolveValidKickAuth(
     };
   } catch {
     return null;
+  }
+}
+
+interface CachedKickAppToken {
+  accessToken: string;
+  expiresAt: number;
+}
+
+interface CachedKickLivestreams {
+  streams: LiveStreamInfo[];
+  expiresAt: number;
+}
+
+const KICK_APP_TOKEN_BUFFER_MS = 5 * 60 * 1000; // 5 minutes
+const KICK_TOP_LIVESTREAMS_TTL_MS = 45 * 1000; // 45 seconds
+
+let cachedKickAppToken: CachedKickAppToken | null = null;
+let cachedTopKickLivestreams: CachedKickLivestreams | null = null;
+
+/**
+ * Fetches and caches an in-memory Kick App Access Token (`client_credentials`).
+ */
+export async function getKickAppToken(): Promise<string | null> {
+  const clientId = process.env.KICK_CLIENT_ID?.trim();
+  const clientSecret = process.env.KICK_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) {
+    return null;
+  }
+
+  if (
+    cachedKickAppToken &&
+    Date.now() + KICK_APP_TOKEN_BUFFER_MS < cachedKickAppToken.expiresAt
+  ) {
+    return cachedKickAppToken.accessToken;
+  }
+
+  try {
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: 'client_credentials',
+    });
+
+    const res = await fetch(KICK_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: body.toString(),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return null;
+    }
+
+    const data = (await res.json().catch(() => null)) as KickTokenResponse | null;
+    if (!data?.access_token) {
+      return null;
+    }
+
+    const expiresInSec =
+      typeof data.expires_in === 'number' && data.expires_in > 0
+        ? data.expires_in
+        : 3600;
+
+    cachedKickAppToken = {
+      accessToken: data.access_token,
+      expiresAt: Date.now() + expiresInSec * 1000,
+    };
+
+    return data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns the best available Kick Bearer token: prefers a valid user session
+ * token from cookies and falls back to the cached Kick App Access Token.
+ */
+export async function getBestKickToken(
+  request?: NextRequest
+): Promise<string | null> {
+  if (request) {
+    const userAuth = await resolveValidKickAuth(request);
+    if (userAuth?.accessToken) {
+      return userAuth.accessToken;
+    }
+  }
+  return getKickAppToken();
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function mapKickChannelRecord(entry: Record<string, unknown>): LiveStreamInfo | null {
+  const streamObj = asRecord(entry.stream);
+  const categoryObj = asRecord(entry.category);
+  const userObj = asRecord(entry.user);
+
+  const slugRaw =
+    (typeof entry.slug === 'string' && entry.slug) ||
+    (typeof userObj?.username === 'string' && userObj.username) ||
+    '';
+  const channel = slugRaw.trim().toLowerCase();
+  if (!channel) return null;
+
+  const displayName =
+    (typeof userObj?.username === 'string' && userObj.username) ||
+    (typeof entry.slug === 'string' && entry.slug) ||
+    channel;
+
+  const isLive = Boolean(streamObj?.is_live);
+  const title =
+    (typeof entry.stream_title === 'string' && entry.stream_title) ||
+    (typeof streamObj?.title === 'string' && streamObj.title) ||
+    '';
+  const category =
+    (typeof categoryObj?.name === 'string' && categoryObj.name) || '';
+  const viewerCount = Number(streamObj?.viewer_count) || 0;
+
+  const thumbnailUrl =
+    (typeof streamObj?.thumbnail === 'string' && streamObj.thumbnail) ||
+    (typeof entry.banner_picture === 'string' && entry.banner_picture) ||
+    undefined;
+
+  const avatarUrl =
+    (typeof userObj?.profile_picture === 'string' && userObj.profile_picture) ||
+    (typeof entry.profile_picture === 'string' && entry.profile_picture) ||
+    undefined;
+
+  return {
+    platform: 'kick',
+    channel,
+    displayName,
+    title,
+    category,
+    viewerCount,
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    isLive,
+  };
+}
+
+function mapKickLivestreamRecord(
+  entry: Record<string, unknown>
+): LiveStreamInfo | null {
+  const categoryObj = asRecord(entry.category);
+  const channelObj = asRecord(entry.channel);
+  const userObj = asRecord(entry.user);
+
+  const slugRaw =
+    (typeof entry.slug === 'string' && entry.slug) ||
+    (typeof channelObj?.slug === 'string' && channelObj.slug) ||
+    (typeof userObj?.username === 'string' && userObj.username) ||
+    '';
+  const channel = slugRaw.trim().toLowerCase();
+  if (!channel) return null;
+
+  const displayName =
+    (typeof userObj?.username === 'string' && userObj.username) ||
+    (typeof entry.slug === 'string' && entry.slug) ||
+    channel;
+
+  const title =
+    (typeof entry.stream_title === 'string' && entry.stream_title) ||
+    (typeof entry.session_title === 'string' && entry.session_title) ||
+    '';
+  const category =
+    (typeof categoryObj?.name === 'string' && categoryObj.name) || '';
+  const viewerCount = Number(entry.viewer_count) || 0;
+
+  const thumbnailUrl =
+    (typeof entry.thumbnail === 'string' && entry.thumbnail) ||
+    (typeof asRecord(entry.thumbnail)?.url === 'string' &&
+      (asRecord(entry.thumbnail)?.url as string)) ||
+    undefined;
+
+  const avatarUrl =
+    (typeof userObj?.profile_picture === 'string' && userObj.profile_picture) ||
+    (typeof entry.profile_picture === 'string' && entry.profile_picture) ||
+    undefined;
+
+  return {
+    platform: 'kick',
+    channel,
+    displayName,
+    title,
+    category,
+    viewerCount,
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    isLive: true,
+  };
+}
+
+/**
+ * Fetches Kick channel details and live status for a list of slugs via
+ * `GET https://api.kick.com/public/v1/channels`.
+ */
+export async function fetchKickChannelsBySlugs(
+  slugs: string[],
+  token: string
+): Promise<LiveStreamInfo[]> {
+  const uniqueSlugs = Array.from(
+    new Set(
+      slugs
+        .map((s) => s.trim().replace(/^@+/, '').toLowerCase())
+        .filter((s) => /^[a-z0-9_-]{1,50}$/.test(s))
+    )
+  ).slice(0, 50);
+
+  if (uniqueSlugs.length === 0 || !token) {
+    return [];
+  }
+
+  try {
+    const params = new URLSearchParams();
+    for (const slug of uniqueSlugs) {
+      params.append('slug', slug);
+    }
+
+    const res = await fetch(`${KICK_API_BASE}/channels?${params.toString()}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return [];
+    }
+
+    const json = (await res.json().catch(() => null)) as {
+      data?: unknown;
+    } | null;
+
+    const rows = Array.isArray(json?.data)
+      ? json.data
+      : json?.data && typeof json.data === 'object'
+        ? [json.data]
+        : [];
+
+    const results: LiveStreamInfo[] = [];
+    for (const row of rows) {
+      const rec = asRecord(row);
+      if (!rec) continue;
+      const mapped = mapKickChannelRecord(rec);
+      if (mapped) {
+        results.push(mapped);
+      }
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetches and caches (45s TTL) top live Kick streams via
+ * `GET https://api.kick.com/public/v1/livestreams?limit=100&sort=viewer_count`.
+ */
+export async function fetchTopKickLivestreams(
+  token: string
+): Promise<LiveStreamInfo[]> {
+  if (!token) {
+    return [];
+  }
+
+  if (
+    cachedTopKickLivestreams &&
+    Date.now() < cachedTopKickLivestreams.expiresAt
+  ) {
+    return cachedTopKickLivestreams.streams;
+  }
+
+  try {
+    const res = await fetch(
+      `${KICK_API_BASE}/livestreams?limit=100&sort=viewer_count`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+      }
+    );
+
+    if (!res.ok) {
+      return [];
+    }
+
+    const json = (await res.json().catch(() => null)) as {
+      data?: unknown;
+    } | null;
+
+    const rows = Array.isArray(json?.data) ? json.data : [];
+    const streams: LiveStreamInfo[] = [];
+    for (const row of rows) {
+      const rec = asRecord(row);
+      if (!rec) continue;
+      const mapped = mapKickLivestreamRecord(rec);
+      if (mapped) {
+        streams.push(mapped);
+      }
+    }
+
+    cachedTopKickLivestreams = {
+      streams,
+      expiresAt: Date.now() + KICK_TOP_LIVESTREAMS_TTL_MS,
+    };
+
+    return streams;
+  } catch {
+    return [];
   }
 }

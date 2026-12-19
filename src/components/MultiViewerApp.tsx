@@ -1,29 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Clock,
   Layers,
   Link2,
   MessageSquare,
-  Plus,
+  Star,
   Trash2,
   Tv,
   X,
 } from 'lucide-react';
-import type { LayoutMode, Platform, StreamChannel } from '@/types/stream';
-import {
-  deserializeStreams,
-  parseStreamInput,
-  serializeStreams,
-} from '@/lib/stream-utils';
+import type {
+  LayoutMode,
+  Platform,
+  PlatformSessionState,
+  StreamChannel,
+} from '@/types/stream';
+import { deserializeStreams, serializeStreams } from '@/lib/stream-utils';
 import { TopBar } from '@/components/TopBar';
 import { StreamGrid } from '@/components/StreamGrid';
 import { ChatSidebar } from '@/components/ChatSidebar';
+import { ChannelSearchInput } from '@/components/ChannelSearchInput';
+import { LiveChannelsSection } from '@/components/LiveChannelsSection';
 
 const RECENT_STORAGE_KEY = 'multikt_recent_channels';
+const FAVORITES_STORAGE_KEY = 'multikt_favorites';
 const MAX_RECENT_CHANNELS = 12;
+
+const EMPTY_SESSION: PlatformSessionState = {
+  configured: false,
+  authenticated: false,
+};
 
 const VALID_LAYOUTS: ReadonlySet<LayoutMode> = new Set<LayoutMode>([
   'auto',
@@ -51,6 +60,34 @@ function isValidStoredChannel(item: unknown): item is StreamChannel {
   );
 }
 
+interface RawSessionPayload {
+  configured?: boolean;
+  authenticated?: boolean;
+  user?: {
+    id?: string | number;
+    user_id?: string | number;
+    name?: string;
+    avatarUrl?: string;
+    profile_picture?: string;
+  };
+}
+
+function normalizeSessionState(data: RawSessionPayload | null | undefined): PlatformSessionState {
+  if (!data || typeof data !== 'object') return EMPTY_SESSION;
+  const user = data.user
+    ? {
+        id: String(data.user.user_id ?? data.user.id ?? ''),
+        name: data.user.name ?? '',
+        avatarUrl: data.user.profile_picture ?? data.user.avatarUrl,
+      }
+    : undefined;
+  return {
+    configured: Boolean(data.configured),
+    authenticated: Boolean(data.authenticated),
+    user,
+  };
+}
+
 export function MultiViewerApp() {
   const searchParams = useSearchParams();
 
@@ -71,11 +108,12 @@ export function MultiViewerApp() {
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
   const [parentHost, setParentHost] = useState<string>('');
   const [recentChannels, setRecentChannels] = useState<StreamChannel[]>([]);
+  const [favorites, setFavorites] = useState<StreamChannel[]>([]);
+  const [kickSession, setKickSession] = useState<PlatformSessionState>(EMPTY_SESSION);
+  const [twitchSession, setTwitchSession] = useState<PlatformSessionState>(EMPTY_SESSION);
 
-  // Hero quick-add form state (empty state)
+  // Hero default platform state
   const [heroPlatform, setHeroPlatform] = useState<Platform>('kick');
-  const [heroInput, setHeroInput] = useState<string>('');
-  const [heroError, setHeroError] = useState<string | null>(null);
 
   const hasMountedRef = useRef(false);
 
@@ -84,19 +122,58 @@ export function MultiViewerApp() {
     setParentHost(window.location.hostname || 'localhost');
   }, []);
 
-  // Load recent channels from localStorage on client mount
+  // Load recent channels and favorites from localStorage on client mount
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
-      if (!raw) return;
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const valid = parsed.filter(isValidStoredChannel).slice(0, MAX_RECENT_CHANNELS);
-        setRecentChannels(valid);
+      const rawRecent = window.localStorage.getItem(RECENT_STORAGE_KEY);
+      if (rawRecent) {
+        const parsed: unknown = JSON.parse(rawRecent);
+        if (Array.isArray(parsed)) {
+          setRecentChannels(parsed.filter(isValidStoredChannel).slice(0, MAX_RECENT_CHANNELS));
+        }
       }
     } catch {
       // Ignore malformed localStorage data
     }
+
+    try {
+      const rawFavorites = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+      if (rawFavorites) {
+        const parsed: unknown = JSON.parse(rawFavorites);
+        if (Array.isArray(parsed)) {
+          setFavorites(parsed.filter(isValidStoredChannel));
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage data
+    }
+  }, []);
+
+  // Fetch Kick & Twitch OAuth session states on mount
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetch('/api/auth/kick/session', { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as RawSessionPayload;
+        setKickSession(normalizeSessionState(data));
+      })
+      .catch(() => {
+        // Ignore network/abort errors
+      });
+
+    fetch('/api/auth/twitch/session', { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as RawSessionPayload;
+        setTwitchSession(normalizeSessionState(data));
+      })
+      .catch(() => {
+        // Ignore network/abort errors
+      });
+
+    return () => controller.abort();
   }, []);
 
   // Sync streams & layout back to URL without triggering Next.js navigation reload
@@ -141,6 +218,65 @@ export function MultiViewerApp() {
       prev && streams.some((s) => s.id === prev) ? prev : streams[0].id
     );
   }, [streams]);
+
+  const favoriteIds = useMemo(
+    () => new Set(favorites.map((f) => f.id)),
+    [favorites]
+  );
+
+  const knownChannels = useMemo(() => {
+    const map = new Map<string, StreamChannel>();
+    for (const item of favorites) {
+      map.set(item.id, item);
+    }
+    for (const item of recentChannels) {
+      if (!map.has(item.id)) {
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values());
+  }, [favorites, recentChannels]);
+
+  const handleToggleFavorite = useCallback((stream: StreamChannel) => {
+    setFavorites((prev) => {
+      const exists = prev.some((f) => f.id === stream.id);
+      const next = exists
+        ? prev.filter((f) => f.id !== stream.id)
+        : [stream, ...prev];
+      try {
+        window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleLogoutKick = useCallback(async () => {
+    try {
+      await fetch('/api/auth/kick/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors
+    } finally {
+      setKickSession((prev) => ({
+        configured: prev.configured,
+        authenticated: false,
+      }));
+    }
+  }, []);
+
+  const handleLogoutTwitch = useCallback(async () => {
+    try {
+      await fetch('/api/auth/twitch/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors
+    } finally {
+      setTwitchSession((prev) => ({
+        configured: prev.configured,
+        authenticated: false,
+      }));
+    }
+  }, []);
 
   const saveRecentChannels = useCallback((incoming: StreamChannel[]) => {
     if (incoming.length === 0) return;
@@ -197,24 +333,6 @@ export function MultiViewerApp() {
           setActiveChatId(stream.id);
         }
         return [...prev, stream];
-      });
-    },
-    [saveRecentChannels]
-  );
-
-  const handleAddMultipleStreams = useCallback(
-    (incoming: StreamChannel[]) => {
-      if (incoming.length === 0) return;
-      saveRecentChannels(incoming);
-      setStreams((prev) => {
-        const existingIds = new Set(prev.map((s) => s.id));
-        const uniqueNew = incoming.filter((s) => !existingIds.has(s.id));
-        if (uniqueNew.length === 0) return prev;
-        if (prev.length === 0) {
-          setFocusedId(uniqueNew[0].id);
-          setActiveChatId(uniqueNew[0].id);
-        }
-        return [...prev, ...uniqueNew];
       });
     },
     [saveRecentChannels]
@@ -308,40 +426,6 @@ export function MultiViewerApp() {
     }
   }, [streams, layout]);
 
-  const handleHeroSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const raw = heroInput.trim();
-    if (!raw) {
-      setHeroError('Escribe un nombre de canal o pega una URL de Kick o Twitch.');
-      return;
-    }
-
-    // Allow comma-separated quick entry as well as a single channel/URL
-    const parts = raw
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean);
-
-    const parsedStreams: StreamChannel[] = [];
-    for (const part of parts) {
-      const parsed = parseStreamInput(part, heroPlatform);
-      if (parsed) {
-        parsedStreams.push(parsed);
-      }
-    }
-
-    if (parsedStreams.length === 0) {
-      setHeroError(
-        'Formato no válido. Usa un canal (ej. ibai), kick:canal, twitch:canal o una URL.'
-      );
-      return;
-    }
-
-    handleAddMultipleStreams(parsedStreams);
-    setHeroInput('');
-    setHeroError(null);
-  };
-
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <TopBar
@@ -353,6 +437,11 @@ export function MultiViewerApp() {
         onToggleChat={() => setIsChatOpen((prev) => !prev)}
         onClearAll={handleClearAll}
         onCopyShareUrl={handleCopyShareUrl}
+        kickSession={kickSession}
+        twitchSession={twitchSession}
+        onLogoutKick={handleLogoutKick}
+        onLogoutTwitch={handleLogoutTwitch}
+        knownChannels={knownChannels}
       />
 
       {streams.length === 0 ? (
@@ -390,83 +479,69 @@ export function MultiViewerApp() {
               ningún directo y sigue cada chat desde un panel unificado por pestañas.
             </p>
 
-            {/* Quick-add hero form */}
-            <form
-              onSubmit={handleHeroSubmit}
-              className="mt-8 w-full max-w-2xl rounded-2xl border border-zinc-800/90 bg-[#0f0f13]/90 p-3 shadow-2xl shadow-black/50 backdrop-blur"
-            >
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                {/* Platform pill toggle */}
-                <div className="inline-flex shrink-0 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroPlatform('kick');
-                      setHeroError(null);
-                    }}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all sm:flex-none ${
-                      heroPlatform === 'kick'
-                        ? 'bg-[#53FC18]/15 text-[#53FC18] ring-1 ring-[#53FC18]/40'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-[#53FC18]" />
-                    Kick
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroPlatform('twitch');
-                      setHeroError(null);
-                    }}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all sm:flex-none ${
-                      heroPlatform === 'twitch'
-                        ? 'bg-[#9146FF]/20 text-[#b785ff] ring-1 ring-[#9146FF]/45'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-[#9146FF]" />
-                    Twitch
-                  </button>
+            {/* Quick-add hero search with live autocomplete */}
+            <div className="mt-8 w-full max-w-2xl rounded-2xl border border-zinc-800/90 bg-[#0f0f13]/90 p-3 shadow-2xl shadow-black/50 backdrop-blur">
+              <ChannelSearchInput
+                variant="hero"
+                defaultPlatform={heroPlatform}
+                onPlatformChange={setHeroPlatform}
+                onAddStream={handleAddStream}
+                knownChannels={knownChannels}
+                placeholder="Canal o URL (ej. westcol, twitch:ibai)"
+              />
+              <p className="mt-2 px-1 text-xs text-zinc-500">
+                Tip: Busca canales en vivo al escribir, pega enlaces completos o varios canales
+                separados por comas (ej.{' '}
+                <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                  kick:xqc, twitch:ibai
+                </code>
+                ).
+              </p>
+            </div>
+
+            {/* Favorite channels */}
+            {favorites.length > 0 && (
+              <section className="mt-8 w-full max-w-4xl">
+                <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  <span>Favoritos</span>
                 </div>
 
-                {/* Input */}
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={heroInput}
-                    onChange={(e) => {
-                      setHeroInput(e.target.value);
-                      if (heroError) setHeroError(null);
-                    }}
-                    placeholder="Canal o URL (ej. westcol, twitch:ibai)"
-                    aria-label="Añadir canal o URL de Kick o Twitch"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
-                  />
+                <div className="flex flex-wrap gap-2">
+                  {favorites.map((item) => (
+                    <div
+                      key={item.id}
+                      className="group inline-flex items-center rounded-full border border-amber-500/25 bg-zinc-900/80 text-xs transition-colors hover:border-amber-500/45 hover:bg-zinc-900"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleAddStream(item)}
+                        className="inline-flex items-center gap-2 py-1.5 pl-3 pr-1.5 text-zinc-200 hover:text-white"
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            item.platform === 'kick' ? 'bg-[#53FC18]' : 'bg-[#9146FF]'
+                          }`}
+                        />
+                        <span className="font-medium">{item.channel}</span>
+                        <span className="text-[10px] uppercase text-zinc-500">
+                          {item.platform}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFavorite(item)}
+                        title="Quitar de favoritos"
+                        aria-label={`Quitar ${item.channel} de favoritos`}
+                        className="mr-1 rounded-full p-1 text-amber-400 transition-colors hover:bg-zinc-800"
+                      >
+                        <Star className="h-3 w-3 fill-amber-400" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-
-                {/* Submit button */}
-                <button
-                  type="submit"
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-white active:scale-[0.99]"
-                >
-                  <Plus className="h-4 w-4" />
-                  Añadir stream
-                </button>
-              </div>
-
-              {heroError ? (
-                <p className="mt-2 px-1 text-xs text-rose-400">{heroError}</p>
-              ) : (
-                <p className="mt-2 px-1 text-xs text-zinc-500">
-                  Tip: Puedes pegar enlaces completos o varios canales separados por comas (ej.{' '}
-                  <code className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
-                    kick:xqc, twitch:ibai
-                  </code>
-                  ).
-                </p>
-              )}
-            </form>
+              </section>
+            )}
 
             {/* Recent channels */}
             {recentChannels.length > 0 && (
@@ -487,39 +562,68 @@ export function MultiViewerApp() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {recentChannels.map((item) => (
-                    <div
-                      key={item.id}
-                      className="group inline-flex items-center rounded-full border border-zinc-800 bg-zinc-900/75 text-xs transition-colors hover:border-zinc-700 hover:bg-zinc-900"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleAddStream(item)}
-                        className="inline-flex items-center gap-2 py-1.5 pl-3 pr-2 text-zinc-200 hover:text-white"
+                  {recentChannels.map((item) => {
+                    const isFav = favoriteIds.has(item.id);
+                    return (
+                      <div
+                        key={item.id}
+                        className="group inline-flex items-center rounded-full border border-zinc-800 bg-zinc-900/75 text-xs transition-colors hover:border-zinc-700 hover:bg-zinc-900"
                       >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            item.platform === 'kick' ? 'bg-[#53FC18]' : 'bg-[#9146FF]'
+                        <button
+                          type="button"
+                          onClick={() => handleAddStream(item)}
+                          className="inline-flex items-center gap-2 py-1.5 pl-3 pr-1.5 text-zinc-200 hover:text-white"
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              item.platform === 'kick' ? 'bg-[#53FC18]' : 'bg-[#9146FF]'
+                            }`}
+                          />
+                          <span className="font-medium">{item.channel}</span>
+                          <span className="text-[10px] uppercase text-zinc-500">
+                            {item.platform}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFavorite(item)}
+                          title={isFav ? 'Quitar de favoritos' : 'Guardar en favoritos'}
+                          aria-label={
+                            isFav
+                              ? `Quitar ${item.channel} de favoritos`
+                              : `Guardar ${item.channel} en favoritos`
+                          }
+                          className={`rounded-full p-1 transition-colors hover:bg-zinc-800 ${
+                            isFav ? 'text-amber-400' : 'text-zinc-500 hover:text-amber-300'
                           }`}
-                        />
-                        <span className="font-medium">{item.channel}</span>
-                        <span className="text-[10px] uppercase text-zinc-500">
-                          {item.platform}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRecent(item.id)}
-                        aria-label={`Eliminar ${item.channel} de recientes`}
-                        className="mr-1 rounded-full p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
+                        >
+                          <Star className={`h-3 w-3 ${isFav ? 'fill-amber-400' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRecent(item.id)}
+                          aria-label={`Eliminar ${item.channel} de recientes`}
+                          className="mr-1 rounded-full p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
+
+            {/* Live Channels Section (Followed Twitch + Live Favorites/Recents) */}
+            <LiveChannelsSection
+              favorites={favorites}
+              recentChannels={recentChannels}
+              favoriteIds={favoriteIds}
+              kickSession={kickSession}
+              twitchSession={twitchSession}
+              onAddStream={handleAddStream}
+              onToggleFavorite={handleToggleFavorite}
+            />
 
             {/* Feature highlights */}
             <section className="mt-10 grid w-full max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
@@ -578,6 +682,8 @@ export function MultiViewerApp() {
               onFocus={handleFocus}
               onMove={handleMove}
               onOpenChat={handleOpenChat}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={handleToggleFavorite}
             />
           </main>
 

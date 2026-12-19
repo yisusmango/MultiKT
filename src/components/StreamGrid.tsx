@@ -9,10 +9,12 @@ export interface StreamGridProps {
   layout: LayoutMode;
   focusedId: string | null;
   parentHost: string;
+  favoriteIds?: Set<string>;
   onRemove: (id: string) => void;
   onFocus: (id: string) => void;
   onMove: (fromIndex: number, toIndex: number) => void;
   onOpenChat: (id: string) => void;
+  onToggleFavorite?: (stream: StreamChannel) => void;
 }
 
 function getAutoGridClasses(count: number): string {
@@ -90,10 +92,12 @@ export function StreamGrid({
   layout,
   focusedId,
   parentHost,
+  favoriteIds,
   onRemove,
   onFocus,
   onMove,
   onOpenChat,
+  onToggleFavorite,
 }: StreamGridProps) {
   if (streams.length === 0) {
     return null;
@@ -134,12 +138,14 @@ export function StreamGrid({
             index={index}
             total={streams.length}
             isFocused={isFocused && (layout === 'focus' || layout === 'single' || focusedId === stream.id)}
+            isFavorite={favoriteIds?.has(stream.id) ?? false}
             parentHost={parentHost}
             className={itemClass}
             onRemove={onRemove}
             onFocus={onFocus}
             onMove={onMove}
             onOpenChat={onOpenChat}
+            onToggleFavorite={onToggleFavorite}
           />
         );
       })}
