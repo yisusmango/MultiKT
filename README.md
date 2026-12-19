@@ -47,6 +47,30 @@ MultiKT encodes active streams in the `streams` query parameter as a comma-separ
 
 Opening a shared link automatically loads all valid, deduplicated channels in order.
 
+## Kick OAuth 2.1 Setup (Native Kick Chat)
+
+MultiKT supports sending messages directly to Kick chats via the official **Kick OAuth 2.1 (PKCE)** flow and Kick Public API v1.
+
+1. Create a Kick Developer application in your [Kick Developer Settings](https://kick.com/settings/developer).
+2. Add your Redirect URI:
+   - Local development: `http://localhost:3000/api/auth/kick/callback`
+   - Production: `https://<your-domain>/api/auth/kick/callback`
+3. Enable the scopes `user:read`, `channel:read`, and `chat:write`.
+4. Copy `.env.example` to `.env.local` and fill in your credentials:
+
+```bash
+cp .env.example .env.local
+```
+
+```env
+KICK_CLIENT_ID=your_kick_client_id
+KICK_CLIENT_SECRET=your_kick_client_secret
+# Optional override (defaults to <origin>/api/auth/kick/callback)
+# KICK_REDIRECT_URI=http://localhost:3000/api/auth/kick/callback
+```
+
+5. Restart `npm run dev`. OAuth tokens are stored securely in `httpOnly`, `SameSite=Lax` cookies and refreshed automatically on the server.
+
 ## License
 
 See [LICENSE](./LICENSE) for details.

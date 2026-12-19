@@ -4,6 +4,7 @@ import React from 'react';
 import { ExternalLink, MessageSquare, X } from 'lucide-react';
 import type { StreamChannel } from '@/types/stream';
 import { getChatEmbedUrl, getChatPopoutUrl } from '@/lib/stream-utils';
+import { KickChatComposer } from './KickChatComposer';
 
 export interface ChatSidebarProps {
   streams: StreamChannel[];
@@ -172,6 +173,11 @@ export function ChatSidebar({
             })
           )}
         </div>
+
+        {/* Native Kick Chat Composer — shown only when the active chat tab is Kick */}
+        {activeStream?.platform === 'kick' && (
+          <KickChatComposer channel={activeStream.channel} />
+        )}
       </aside>
     </>
   );
